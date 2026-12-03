@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="id" data-page="login">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FAF7F2">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Masuk - SIJAP SMPN 24 Bandung</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="login">
+  <div class="login-top">
+    <button type="button" class="mode-btn" id="menuBtn" aria-pressed="false" aria-label="Beralih antara login siswa dan login guru atau admin">
+      <span id="menuIcon"></span><span id="menuLabel">Guru / Admin</span>
+    </button>
+  </div>
+  <form class="login-card" id="form" novalidate>
+    <header class="login-head">
+      <div class="login-bg" aria-hidden="true"></div>
+      <img src="logo.png" alt="Logo SMP Negeri 24 Bandung">
+      <p class="eyebrow">Portal SIJAP</p>
+      <h1 id="loginTitle">Login Siswa</h1>
+      <p class="sub" id="loginSub">Pilih kelas lalu masukkan password kelas</p>
+    </header>
+    <div id="studentFields">
+      <label for="kelas">Kelas</label>
+      <select class="field" id="kelas" autocomplete="off"></select>
+    </div>
+    <div id="staffFields" hidden>
+      <label for="username">Username</label>
+      <input class="field" id="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32">
+    </div>
+    <label for="password">Password</label>
+    <div class="pw">
+      <input class="field" id="password" type="password" autocomplete="current-password" maxlength="64">
+      <button type="button" class="icon-btn" id="togglePw" aria-label="Tampilkan password"></button>
+    </div>
+    <p class="error" id="error" role="alert"></p>
+    <p class="lock-note" id="lockNote" role="status" hidden></p>
+    <button class="btn block" id="loginBtn" type="submit" style="margin-top:12px">Masuk</button>
+    <p class="hint" style="margin-top:16px;text-align:center">Lupa password? Hubungi administrator sekolah.</p>
+  </form>
+</main>
+<script src="platform.js"></script>
+<script src="data-service.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

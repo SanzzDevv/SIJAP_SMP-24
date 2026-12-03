@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="id" data-page="jadwal">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FAF7F2">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Jadwal - SIJAP SMPN 24 Bandung</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+<main id="app-content" class="wrap">
+  <div class="page-head">
+    <p class="eyebrow">Jadwal Pelajaran</p>
+    <h1>Jadwal</h1>
+    <p class="meta" id="subtitle"></p>
+  </div>
+  <div class="toolbar">
+    <select class="field" id="kelasSel" aria-label="Pilih kelas" disabled></select>
+    <div class="toolbar" id="ctrl" style="margin:0"></div>
+  </div>
+  <div class="seg" id="days" role="tablist" aria-label="Pilih hari"></div>
+  <div class="list" id="list"></div>
+</main>
+<nav id="nav"></nav>
+<script src="platform.js"></script>
+<script src="data-service.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
