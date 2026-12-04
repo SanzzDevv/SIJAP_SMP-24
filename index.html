@@ -13,7 +13,9 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header id="top"></header>
+<header id="top">
+  <button id="bell" class="icon-btn bell" type="button" aria-label="Kotak Masuk" hidden><span class="badge" id="bellBadge" hidden></span></button>
+</header>
 <main id="app-content" class="wrap">
   <p class="eyebrow" id="date"></p>
   <h1 id="greet"></h1>
@@ -29,8 +31,14 @@
   <div class="list" id="homeList"></div>
 </main>
 <nav id="nav"></nav>
+<dialog id="inbox" class="sheet" aria-labelledby="inboxTitle">
+  <div class="sheet-in">
+    <h2 id="inboxTitle">Kotak Masuk</h2>
+    <div class="list" id="inboxList"></div>
+    <div class="actions"><button class="btn" type="button" id="inboxClose">Tutup</button></div>
+  </div>
+</dialog>
 <script src="platform.js"></script>
-<script src="data-service.js"></script>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

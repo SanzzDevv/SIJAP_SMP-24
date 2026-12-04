@@ -1,11 +1,12 @@
 /* SIJAP - app.js
  * Logika utama: autentikasi, UI bersama (Dynamic Island, dialog, navigasi), dan pengendali tiap halaman.
- * Urutan skrip: platform.js -> data-service.js -> app.js
+ * Urutan skrip: platform.js (klasik) -> app.js (module, mengimpor db-service.js)
  */
+import { DS } from './db-service.js';
+
 (function (w, d) {
   'use strict';
 
-  const DS = w.DataService;
   const P = w.Platform;
   let PAGE = d.documentElement.getAttribute('data-page') || '';
 
@@ -258,8 +259,10 @@
     const top = $('#top');
     if (top) {
       top.className = 'top';
+      const oldBell = $('#bell', top);
       top.innerHTML = '<div class="wrap' + (wide ? ' wide' : '') + '"><a class="brand" href="' + href('index.html') + '"><img src="logo.png" alt="Logo SMPN 24 Bandung"><span><b>SIJAP</b><small>SMPN 24 Bandung</small></span></a>' +
         '<span class="who"><b>' + esc(shortName(s.name)) + '</b><small>' + esc(roleLabel(s)) + '</small></span></div>';
+      if (s.role === 'siswa') mountInbox(top, oldBell);
     }
     const nav = $('#nav');
     if (nav) {
@@ -286,7 +289,6 @@
     if (s.role === 'siswa') items.push('<a class="menu-item" href="' + href('catatan.html') + '">' + icon('book') + '<span>Catatan<small>Tulis dan simpan catatan belajar</small></span></a>');
     if (s.role === 'admin') {
       items.push('<a class="menu-item" href="' + href('dashboard_admin.html') + '">' + icon('dash') + '<span>Dashboard Admin<small>Kelola guru, jadwal, kalender, dan tugas</small></span></a>');
-      if (P.isTab) items.push('<a class="menu-item" href="' + href('preview.html') + '">' + icon('screen') + '<span>Pratinjau Layar<small>Tampilkan semua halaman untuk tangkapan layar</small></span></a>');
     }
     items.push('<button class="menu-item" type="button" id="notifBtn">' + icon('bell') + '<span>Notifikasi<small id="notifState">Memeriksa izin…</small></span></button>');
     items.push('<button class="menu-item danger" type="button" id="logoutBtn">' + icon('logout') + '<span>Keluar<small>Akhiri sesi di perangkat ini</small></span></button>');
@@ -306,20 +308,11 @@
       });
     });
     $('#logoutBtn', dlg).addEventListener('click', function () {
-      DS.session.clear();
-      w.location.replace(href('login.html'));
+      DS.logout().then(function () { w.location.replace('login.html'); });
     });
   }
 
   /* ============================== Sesi & peristiwa langsung ============================== */
-  function requireSession(roles) {
-    const s = DS.session.get();
-    if (!s) { w.location.replace(href('login.html')); return null; }
-    if (roles && roles.indexOf(s.role) < 0) { w.location.replace(href('index.html')); return null; }
-    return s;
-  }
-
-  const relevantTask = (s, t) => s.role !== 'siswa' || t.kelas === s.kelas;
   const relevantEvent = (s, e) => s.role !== 'siswa' || e.kelas === 'all' || e.kelas === s.kelas;
 
   function syncReminders(s) {
@@ -330,32 +323,81 @@
     });
   }
 
+  /* ============================== Kotak Masuk ============================== */
+  function mountInbox(top, existing) {
+    let bell = existing || $('#bell');
+    if (!bell) {
+      bell = d.createElement('button');
+      bell.id = 'bell';
+      bell.type = 'button';
+      bell.className = 'icon-btn bell';
+      bell.innerHTML = '<span class="badge" id="bellBadge" hidden></span>';
+    }
+    if (!$('svg', bell)) bell.insertAdjacentHTML('afterbegin', icon('bell'));
+    bell.hidden = false;
+    bell.setAttribute('aria-label', 'Kotak Masuk');
+    $('.wrap', top).appendChild(bell);
+    bell.onclick = openInbox;
+    renderBadge();
+  }
+
+  function inboxDialog() {
+    let dlg = $('#inbox');
+    if (!dlg) {
+      dlg = d.createElement('dialog');
+      dlg.id = 'inbox';
+      dlg.className = 'sheet';
+      dlg.innerHTML = '<div class="sheet-in"><h2>Kotak Masuk</h2><div class="list" id="inboxList"></div><div class="actions"><button class="btn" type="button" id="inboxClose">Tutup</button></div></div>';
+      d.body.appendChild(dlg);
+    }
+    $('#inboxClose', dlg).onclick = () => dlg.close();
+    dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+    return dlg;
+  }
+
+  function renderBadge() {
+    const b = $('#bellBadge');
+    if (!b) return;
+    const n = DS.notifications().filter((x) => x.unread).length;
+    b.hidden = !n;
+    b.textContent = n > 9 ? '9+' : n;
+  }
+
+  function renderInbox() {
+    const list = DS.notifications();
+    $('#inboxList').innerHTML = list.length ? list.map(function (n) {
+      const t = n.timestamp ? n.timestamp.toDate() : new Date();
+      return '<article class="card' + (n.unread ? ' unread' : '') + '"><h3>' + esc(n.title) + '</h3><p class="meta">' + esc(n.message) + '</p><p class="hint">' + esc(dueText(DS.fmtLocal(t))) + '</p></article>';
+    }).join('') : UI.empty('Kotak masuk kosong', 'Pemberitahuan tugas baru akan muncul di sini.');
+  }
+
+  function openInbox() {
+    const dlg = inboxDialog();
+    renderInbox();
+    if (!dlg.open) dlg.showModal();
+    DS.markAllRead().catch(function () { UI.toast('Status baca belum tersimpan'); });
+  }
+
   function bindLive(s) {
-    DS.on('task:new', function (ev) {
-      const t = ev.payload.task;
-      if (!relevantTask(s, t)) return;
-      const title = 'Tugas baru · ' + t.mapel;
-      const text = t.title + ' (Kelas ' + t.kelas + ', tenggat ' + dueText(t.due) + ')';
-      UI.island({ title: title, text: text, icon: 'tasks', href: href('tugas.html') });
-      if (!DS.PREVIEW && (P.isNative || ev.remote || d.hidden)) P.notify({ id: t.id, title: title, body: text, tag: t.id });
-      if (s.role === 'siswa') P.scheduleReminder({ id: t.id, title: 'Tenggat 1 jam lagi · ' + t.mapel, body: t.title, at: new Date(parseLocal(t.due).getTime() - 3600000) });
+    DS.on('notification:new', function (ev) {
+      const n = ev.payload.notification;
+      UI.island({ title: n.title, text: n.message, icon: 'tasks', href: href('tugas.html') });
+      if (P.isNative || d.hidden) P.notify({ id: n.id, title: n.title, body: n.message, tag: n.id });
+      if ($('#inbox') && $('#inbox').open) DS.markAllRead().catch(function () {});
     });
-    DS.on('task:update', function (ev) {
-      const t = ev.payload.task;
-      if (s.role === 'siswa' && t.kelas === s.kelas) {
-        P.cancelReminder(t.id).then(function () { syncReminders(s); });
-      }
-    });
-    DS.on('task:delete', function (ev) { P.cancelReminder(ev.payload.id); });
     DS.on('event:new', function (ev) {
       const e = ev.payload.event;
       if (!relevantEvent(s, e)) return;
-      const text = e.title + ' · ' + dayMonth(parseLocal(e.date));
-      UI.island({ title: 'Agenda baru', text: text, icon: 'cal', href: href('kalender.html') });
-      if (!DS.PREVIEW && (P.isNative || ev.remote || d.hidden)) P.notify({ id: e.id, title: 'Agenda baru', body: text, tag: e.id });
+      UI.island({ title: 'Agenda baru', text: e.title + ' · ' + dayMonth(parseLocal(e.date)), icon: 'cal', href: href('kalender.html') });
     });
-    w.addEventListener('storage', function (e) {
-      if (e.key === 'sijap.session' && !e.newValue && !DS.PREVIEW) w.location.replace('login.html');
+    DS.onChange(function () {
+      renderBadge();
+      if ($('#inbox') && $('#inbox').open) renderInbox();
+      syncReminders(s);
+    });
+    DS.onSignedOut(function () { DS.stop(); w.location.replace('login.html'); });
+    DS.watchStatus(function (active) {
+      if (!active && s.role !== 'admin') { DS.stop(); w.location.replace('maintenance.html'); }
     });
   }
 
@@ -373,7 +415,10 @@
   function every(fn, ms) { timers.push(w.setInterval(fn, ms)); }
   function onTick(fn) { if (!tickFns.length) every(function () { tickFns.forEach(function (f) { f(); }); }, 1000); tickFns.push(fn); }
   function onData(fn) { dataFns.push(fn); }
-  function disposePage() { timers.forEach(w.clearInterval); timers = []; tickFns = []; dataFns = []; }
+  let pageUnsubs = [];
+  function disposePage() { timers.forEach(w.clearInterval); pageUnsubs.forEach((f) => f()); pageUnsubs = []; timers = []; tickFns = []; dataFns = []; }
+  /* Tulis ke Firestore lalu tampilkan hasilnya. */
+  function act(promise, ok) { promise.then(function () { UI.toast(ok); }, function () { UI.toast('Gagal: akses ditolak atau koneksi bermasalah'); }); }
 
   /* ============================== Formulir bersama ============================== */
   const Forms = {};
@@ -397,9 +442,11 @@
       onSubmit: function (v) {
         if (!task && parseLocal(v.due).getTime() <= Date.now()) return 'Tenggat harus berada di masa depan.';
         const payload = { kelas: v.kelas, mapel: v.mapel, title: v.title, description: v.description, due: v.due };
-        if (task) { DS.updateTask(task.id, payload); UI.toast('Tugas diperbarui'); } else { DS.addTask(payload, s); }
-        if (done) done();
-        return '';
+        return (task ? DS.updateTask(task.id, payload) : DS.addTask(payload)).then(function () {
+          UI.toast(task ? 'Tugas diperbarui' : 'Tugas diterbitkan');
+          if (done) done();
+          return '';
+        });
       }
     });
   };
@@ -417,9 +464,11 @@
         { name: 'note', label: 'Keterangan', type: 'textarea', value: ev ? ev.note : '', maxlength: 300 }
       ],
       onSubmit: function (v) {
-        if (ev) { DS.updateEvent(ev.id, v); UI.toast('Agenda diperbarui'); } else { DS.addEvent(v); }
-        if (done) done();
-        return '';
+        return (ev ? DS.updateEvent(ev.id, v) : DS.addEvent(v)).then(function () {
+          UI.toast(ev ? 'Agenda diperbarui' : 'Agenda ditambahkan');
+          if (done) done();
+          return '';
+        });
       }
     });
   };
@@ -438,39 +487,12 @@
         { name: 'room', label: 'Ruang (opsional)', value: slot ? slot.room : '', maxlength: 20 }
       ],
       onSubmit: function (v) {
-        if (slot) DS.updateSlot(slot.id, v); else DS.addSlot(Object.assign({ kelas: kelas, hari: hari }, v));
-        UI.toast(slot ? 'Jadwal diperbarui' : 'Jadwal ditambahkan');
-        if (done) done();
-        return '';
-      }
-    });
-  };
-
-  Forms.resetPassword = function (accountId, label) {
-    // Dialog tampil seketika; password acak disiapkan setelah dialog tergambar.
-    let dlg = null;
-    dlg = UI.form({
-      title: 'Atur Password',
-      intro: label + '. ' + DS.POLICY,
-      submit: 'Simpan Password',
-      fields: [{ name: 'pw', label: 'Password baru', value: '', placeholder: 'Menyiapkan…', required: true, mono: true, maxlength: 9, hint: 'Gunakan password acak yang disiapkan, atau tulis sendiri sesuai aturan.' }],
-      onSubmit: function (v) {
-        return DS.setPasswordAsync(accountId, v.pw, function () { return !dlg.isConnected || !dlg.open; }).then(function (saved) {
-          if (saved) w.setTimeout(function () { UI.secret({ title: 'Password diperbarui', text: 'Berikan password ini kepada pemiliknya. Password tidak dapat dilihat lagi setelah jendela ini ditutup.', items: [{ label: label, value: v.pw }] }); }, 0);
+        return (slot ? DS.updateSlot(kelas, slot.id, v) : DS.addSlot(Object.assign({ kelas: kelas, hari: hari }, v))).then(function () {
+          UI.toast(slot ? 'Jadwal diperbarui' : 'Jadwal ditambahkan');
+          if (done) done();
           return '';
         });
       }
-    });
-    w.requestAnimationFrame(function () {
-      w.setTimeout(function () {
-        if (!dlg.open) return;
-        DS.generatePasswordAsync().then(function (pw) {
-          const el = $('[name="pw"]', dlg);
-          if (!el) return;
-          el.placeholder = '';
-          if (!el.value) el.value = pw;
-        });
-      }, 0);
     });
   };
 
@@ -479,7 +501,6 @@
 
   /* ---------- Login ---------- */
   Pages.login = function () {
-    if (!DS.PREVIEW && DS.session.get()) { w.location.replace('index.html'); return; }
     let mode = new URLSearchParams(w.location.search).get('mode') === 'staff' ? 'staff' : 'siswa';
     const kelas = $('#kelas');
     kelas.innerHTML = '<option value="">Pilih kelas</option>' + DS.classes().map((k) => '<option value="' + k + '">Kelas ' + k + '</option>').join('');
@@ -532,19 +553,24 @@
       const ident = mode === 'siswa' ? kelas.value : $('#username').value.trim();
       if (!ident) { err.textContent = mode === 'siswa' ? 'Pilih kelas terlebih dahulu.' : 'Isi username Anda.'; return; }
       if (!pw.value) { err.textContent = 'Isi password Anda.'; return; }
-      const user = DS.authenticate(mode, ident, pw.value);
-      if (!user) {
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa…';
+      err.textContent = '';
+      DS.login(ident, pw.value).then(function () {
+        DS.lock.reset();
+        const go = () => enter();
+        return Promise.race([P.requestNotificationPermission(), new Promise((r) => w.setTimeout(r, 12000))]).then(go, go);
+      }).catch(function (ex) {
+        btn.disabled = false;
+        btn.textContent = 'Masuk';
+        if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].indexOf(ex.code) < 0) {
+          err.textContent = ex.code === 'auth/too-many-requests' ? 'Terlalu banyak percobaan. Coba lagi nanti.' : ex.code ? 'Tidak dapat masuk. Periksa koneksi (' + ex.code + ').' : ex.message;
+          return;
+        }
         const st = DS.lock.fail();
         pw.value = '';
         if (st.locked) { renderLock(); } else { err.textContent = (mode === 'siswa' ? 'Kelas atau password' : 'Username atau password') + ' tidak sesuai. Sisa percobaan: ' + st.remaining + '.'; }
-        return;
-      }
-      DS.lock.reset();
-      DS.session.set(user);
-      btn.disabled = true;
-      const go = () => w.location.replace(href('index.html'));
-      if (DS.PREVIEW) { go(); return; }
-      Promise.race([P.requestNotificationPermission(), new Promise((r) => w.setTimeout(r, 12000))]).then(go, go);
+      });
     });
 
     applyMode();
@@ -795,7 +821,7 @@
       $$('[data-edit]').forEach((bt) => bt.addEventListener('click', function () { Forms.task(s, DS.tasks().find((t) => t.id === bt.getAttribute('data-edit'))); }));
       $$('[data-del]').forEach((bt) => bt.addEventListener('click', function () {
         const id = bt.getAttribute('data-del');
-        UI.confirm({ title: 'Hapus tugas ini?', text: 'Tugas akan hilang dari daftar seluruh siswa kelas terkait.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) { DS.deleteTask(id); UI.toast('Tugas dihapus'); } });
+        UI.confirm({ title: 'Hapus tugas ini?', text: 'Tugas akan hilang dari daftar seluruh siswa kelas terkait.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) act(DS.deleteTask(id), 'Tugas dihapus'); });
       }));
     }
 
@@ -838,10 +864,12 @@
           { name: 'body', label: 'Isi catatan', type: 'textarea', value: note ? note.body : '', required: true, maxlength: 1000 }
         ],
         onSubmit: function (v) {
-          if (note) DS.updateNote(s.id, note.id, v); else DS.addNote(s.id, v);
-          st.date = v.date; st.all = false;
-          UI.toast(note ? 'Catatan diperbarui' : 'Catatan disimpan');
-          return '';
+          return (note ? DS.updateNote(s.id, note.id, v) : DS.addNote(s.id, v)).then(function () {
+            st.date = v.date; st.all = false;
+            UI.toast(note ? 'Catatan diperbarui' : 'Catatan disimpan');
+            render();
+            return '';
+          });
         }
       });
     }
@@ -853,7 +881,7 @@
       const notes = DS.notes(s.id, st.all ? '' : st.date);
       $('#heading').textContent = st.all ? 'Semua catatan' : longDate(parseLocal(st.date));
       if (!notes.length) {
-        $('#list').innerHTML = UI.empty(st.all ? 'Belum ada catatan' : 'Tidak ada catatan di tanggal ini', 'Catat tugas, ide, atau hal penting agar tidak terlupa.', 'Tulis catatan');
+        $('#list').innerHTML = UI.empty(st.all ? 'Belum ada catatan' : 'Tidak ada catatan di tanggal ini', 'Catat tugas, ide, atau hal penting. Catatan terlihat oleh semua pengguna akun kelas ini.', 'Tulis catatan');
         $('[data-empty-act]').addEventListener('click', () => form(null));
         return;
       }
@@ -863,7 +891,7 @@
       }).join('');
       $$('[data-edit]').forEach((b) => b.addEventListener('click', () => form(DS.notes(s.id).find((n) => n.id === b.getAttribute('data-edit')))));
       $$('[data-del]').forEach((b) => b.addEventListener('click', function () {
-        UI.confirm({ title: 'Hapus catatan ini?', text: 'Catatan yang dihapus tidak dapat dipulihkan.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) { DS.deleteNote(s.id, b.getAttribute('data-del')); UI.toast('Catatan dihapus'); } });
+        UI.confirm({ title: 'Hapus catatan ini?', text: 'Catatan yang dihapus tidak dapat dipulihkan.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) act(DS.deleteNote(s.id, b.getAttribute('data-del')), 'Catatan dihapus'); });
       }));
     }
     render();
@@ -931,7 +959,7 @@
       $('#detail').innerHTML = html || UI.empty('Tidak ada agenda', 'Tidak ada kegiatan, libur, atau tenggat tugas pada tanggal ini.');
       $$('#detail [data-edit]').forEach((b) => b.addEventListener('click', () => Forms.event(DS.events().find((e) => e.id === b.getAttribute('data-edit')), '', null)));
       $$('#detail [data-del]').forEach((b) => b.addEventListener('click', function () {
-        UI.confirm({ title: 'Hapus agenda ini?', text: 'Agenda akan hilang dari kalender seluruh pengguna.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) { DS.deleteEvent(b.getAttribute('data-del')); UI.toast('Agenda dihapus'); } });
+        UI.confirm({ title: 'Hapus agenda ini?', text: 'Agenda akan hilang dari kalender seluruh pengguna.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) act(DS.deleteEvent(b.getAttribute('data-del')), 'Agenda dihapus'); });
       }));
     }
     render();
@@ -954,6 +982,21 @@
     }
 
     // Kontrol statis di dashboard_admin.html cukup diikat sekali.
+    const sw = $('#siteSwitch');
+    const showStatus = function (active) {
+      sw.checked = active;
+      sw.disabled = false;
+      $('#siteState').textContent = active ? 'ON: website dapat diakses semua pengguna.' : 'OFF: mode pemeliharaan, hanya admin yang dapat masuk.';
+    };
+    pageUnsubs.push(DS.watchStatus(showStatus));
+    sw.addEventListener('change', function () {
+      const next = sw.checked;
+      const ask = next ? Promise.resolve(true) : UI.confirm({ title: 'Matikan website?', text: 'Siswa dan guru akan dialihkan ke halaman pemeliharaan.', ok: 'Matikan', danger: true });
+      ask.then(function (yes) {
+        if (!yes) { sw.checked = true; return; }
+        DS.setActive(next).catch(function () { sw.checked = !next; UI.toast('Gagal mengubah status'); });
+      });
+    });
     $('#jmKelas').innerHTML = DS.classes().map((k) => '<option value="' + k + '">Kelas ' + k + '</option>').join('');
     $('#jmHari').innerHTML = DS.DAYS.map((h) => '<option value="' + h + '">' + h + '</option>').join('');
     $('#jmKelas').addEventListener('change', function () { st.kelas = this.value; panelJadwal(); });
@@ -962,13 +1005,12 @@
     function panelGuru() {
       const q = st.q.toLowerCase();
       const list = DS.teachers().filter((t) => !q || (t.name + ' ' + t.subject + ' ' + t.username + ' ' + (t.email || '')).toLowerCase().indexOf(q) >= 0);
-      const kelasSel = '<select class="field" id="kSel" aria-label="Pilih kelas">' + classOptions(false).map((o) => '<option value="' + o.v + '">' + o.l + '</option>').join('') + '</select>';
       $('#panel').innerHTML = '<div class="guru-grid"><section><div class="panel-head"><input class="field" id="q" type="search" placeholder="Cari nama, mapel, atau username" value="' + esc(st.q) + '" style="flex:1;min-width:180px"><button class="btn sm" id="addT" type="button">' + icon('plus') + 'Tambah Guru</button></div>' +
         (list.length ? '<table class="ttable"><thead><tr><th>Nama</th><th>Mapel / Username</th><th>Email</th><th>Aksi</th></tr></thead><tbody>' + list.map((t) =>
           '<tr><td class="t-name" title="' + esc(t.name) + '">' + esc(t.name) + '</td><td class="t-sub" title="' + esc(t.subject + ' · ' + t.username) + '">' + esc(t.subject) + ' · ' + esc(t.username) + '</td><td class="t-mail' + (t.email ? '' : ' empty-mail') + '" title="' + esc(t.email || '') + '">' + esc(t.email || '–') + '</td><td class="t-acts"><div>' +
-          '<button class="btn sm soft" data-edit="' + t.id + '" type="button">Ubah</button><button class="btn sm soft" data-pw="' + t.id + '" type="button">' + icon('key') + 'Password</button><button class="btn sm ghost" data-del="' + t.id + '" type="button">Hapus</button></div></td></tr>').join('') + '</tbody></table>'
+          '<button class="btn sm soft" data-edit="' + t.id + '" type="button">Ubah</button><button class="btn sm ghost" data-del="' + t.id + '" type="button">Hapus</button></div></td></tr>').join('') + '</tbody></table>'
           : UI.empty('Guru tidak ditemukan', 'Coba kata kunci lain atau tambahkan guru baru.')) + '</section>' +
-        '<aside class="card"><h3>Password Kelas</h3><p class="meta" style="margin:4px 0 8px">Setiap kelas memiliki satu password untuk login siswa. ' + esc(DS.POLICY) + '</p><label for="kSel">Kelas</label>' + kelasSel + '<button class="btn block" id="resetK" type="button" style="margin-top:14px">' + icon('key') + 'Atur Password Kelas</button></aside></div>';
+        '<aside class="card"><h3>Password Akun</h3><p class="meta" style="margin-top:4px">Password dikelola Firebase Auth. Ganti lewat skrip admin <code>tools/set-password.mjs</code>.</p></aside></div>';
       const qi = $('#q');
       qi.addEventListener('input', function () { st.q = qi.value; const pos = qi.selectionStart; panelGuru(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); });
       $('#addT').addEventListener('click', function () {
@@ -976,26 +1018,25 @@
           title: 'Tambah Guru', intro: 'Username dibuat otomatis dari nama bila dikosongkan. Password acak dibuat setelah disimpan.', submit: 'Simpan Guru',
           fields: [{ name: 'name', label: 'Nama lengkap dan gelar', required: true, maxlength: 70 }, { name: 'subject', label: 'Mata pelajaran', required: true, maxlength: 40 }, { name: 'username', label: 'Username (opsional)', mono: true, maxlength: 32 }, { name: 'email', label: 'Email (opsional)', type: 'email', maxlength: 80 }],
           onSubmit: function (v) {
-            const r = DS.addTeacher(v);
-            UI.secret({ title: 'Guru ditambahkan', text: 'Simpan kredensial ini. Password tidak dapat dilihat lagi setelah jendela ditutup.', items: [{ label: 'Username', value: r.username }, { label: 'Password', value: r.password }] });
-            return '';
+            return DS.addTeacher(v).then(function (r) {
+              w.setTimeout(function () { UI.secret({ title: 'Guru ditambahkan', text: 'Simpan kredensial ini. Password tidak dapat dilihat lagi setelah jendela ditutup.', items: [{ label: 'Username', value: r.username }, { label: 'Password', value: r.password }] }); }, 0);
+              return '';
+            });
           }
         });
       });
       $$('#panel [data-edit]').forEach((b) => b.addEventListener('click', function () {
-        const t = DS.teacher(b.getAttribute('data-edit')); const u = DS.teachers().find((x) => x.id === t.id).username;
+        const t = DS.teacher(b.getAttribute('data-edit'));
         UI.form({
           title: 'Ubah Data Guru', submit: 'Simpan Perubahan',
-          fields: [{ name: 'name', label: 'Nama lengkap dan gelar', value: t.name, required: true, maxlength: 70 }, { name: 'subject', label: 'Mata pelajaran', value: t.subject, required: true, maxlength: 40 }, { name: 'username', label: 'Username', value: u, required: true, mono: true, maxlength: 32 }, { name: 'email', label: 'Email (opsional)', type: 'email', value: t.email || '', maxlength: 80 }],
-          onSubmit: function (v) { DS.updateTeacher(t.id, v); UI.toast('Data guru diperbarui'); return ''; }
+          fields: [{ name: 'name', label: 'Nama lengkap dan gelar', value: t.name, required: true, maxlength: 70 }, { name: 'subject', label: 'Mata pelajaran', value: t.subject, required: true, maxlength: 40 }, { name: 'email', label: 'Email (opsional)', type: 'email', value: t.email || '', maxlength: 80 }],
+          onSubmit: function (v) { return DS.updateTeacher(t.id, v).then(function () { UI.toast('Data guru diperbarui'); return ''; }); }
         });
       }));
-      $$('#panel [data-pw]').forEach((b) => b.addEventListener('click', function () { const t = DS.teachers().find((x) => x.id === b.getAttribute('data-pw')); Forms.resetPassword(t.accountId, t.name); }));
       $$('#panel [data-del]').forEach((b) => b.addEventListener('click', function () {
         const t = DS.teacher(b.getAttribute('data-del'));
-        UI.confirm({ title: 'Hapus ' + shortName(t.name) + '?', text: 'Akun login guru ini akan dihapus. Jam pelajaran yang diampu tetap ada tanpa nama guru.', ok: 'Hapus Guru', danger: true }).then(function (yes) { if (yes) { DS.deleteTeacher(t.id); UI.toast('Guru dihapus'); } });
+        UI.confirm({ title: 'Hapus ' + shortName(t.name) + '?', text: 'Akses guru ini akan dicabut. Jam pelajaran yang diampu tetap ada tanpa nama guru.', ok: 'Hapus Guru', danger: true }).then(function (yes) { if (yes) act(DS.deleteTeacher(t.id), 'Guru dihapus'); });
       }));
-      $('#resetK').addEventListener('click', function () { const k = $('#kSel').value; Forms.resetPassword('s' + k, 'Password Kelas ' + k); });
     }
 
     function panelJadwal() {
@@ -1006,7 +1047,7 @@
       $('#jmHari').value = st.hari;
       $$('#jmRows [data-edit]').forEach((b) => b.addEventListener('click', () => Forms.slot(st.kelas, st.hari, list.find((x) => x.id === b.getAttribute('data-edit')))));
       $$('#jmRows [data-del]').forEach((b) => b.addEventListener('click', function () {
-        UI.confirm({ title: 'Hapus jam ini?', text: 'Jadwal kelas ' + st.kelas + ' akan diperbarui.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) { DS.deleteSlot(b.getAttribute('data-del')); UI.toast('Jadwal dihapus'); } });
+        UI.confirm({ title: 'Hapus jam ini?', text: 'Jadwal kelas ' + st.kelas + ' akan diperbarui.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) act(DS.deleteSlot(st.kelas, b.getAttribute('data-del')), 'Jadwal dihapus'); });
       }));
       $('#copyS').onclick = function () {
         const src = DS.classes().filter((k) => k !== st.kelas && DS.hasSchedule(k));
@@ -1014,7 +1055,7 @@
         UI.form({
           title: 'Salin Jadwal ke Kelas ' + st.kelas, intro: DS.hasSchedule(st.kelas) ? 'Peringatan: seluruh jadwal kelas ' + st.kelas + ' saat ini akan diganti.' : 'Seluruh jadwal Senin sampai Jumat akan disalin.', submit: 'Salin Jadwal',
           fields: [{ name: 'from', label: 'Kelas sumber', type: 'select', options: src.map((k) => ({ v: k, l: 'Kelas ' + k })), value: src[0] }],
-          onSubmit: function (v) { const n = DS.copySchedule(v.from, st.kelas); UI.toast(n + ' kegiatan disalin dari kelas ' + v.from); return ''; }
+          onSubmit: function (v) { return DS.copySchedule(v.from, st.kelas).then(function (n) { UI.toast(n + ' kegiatan disalin dari kelas ' + v.from); return ''; }); }
         });
       };
       $('#addS').onclick = () => Forms.slot(st.kelas, st.hari, null);
@@ -1028,7 +1069,7 @@
       $('#addE').addEventListener('click', () => Forms.event(null, '', null));
       $$('#panel [data-edit]').forEach((b) => b.addEventListener('click', () => Forms.event(list.find((e) => e.id === b.getAttribute('data-edit')), '', null)));
       $$('#panel [data-del]').forEach((b) => b.addEventListener('click', function () {
-        UI.confirm({ title: 'Hapus agenda ini?', text: 'Agenda akan hilang dari kalender seluruh pengguna.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) { DS.deleteEvent(b.getAttribute('data-del')); UI.toast('Agenda dihapus'); } });
+        UI.confirm({ title: 'Hapus agenda ini?', text: 'Agenda akan hilang dari kalender seluruh pengguna.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) act(DS.deleteEvent(b.getAttribute('data-del')), 'Agenda dihapus'); });
       }));
     }
 
@@ -1043,7 +1084,7 @@
       $('#addK').addEventListener('click', () => Forms.task(s, null));
       $$('#panel [data-edit]').forEach((b) => b.addEventListener('click', () => Forms.task(s, list.find((t) => t.id === b.getAttribute('data-edit')))));
       $$('#panel [data-del]').forEach((b) => b.addEventListener('click', function () {
-        UI.confirm({ title: 'Hapus tugas ini?', text: 'Tugas akan hilang dari daftar siswa.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) { DS.deleteTask(b.getAttribute('data-del')); UI.toast('Tugas dihapus'); } });
+        UI.confirm({ title: 'Hapus tugas ini?', text: 'Tugas akan hilang dari daftar siswa.', ok: 'Hapus', danger: true }).then(function (yes) { if (yes) act(DS.deleteTask(b.getAttribute('data-del')), 'Tugas dihapus'); });
       }));
     }
 
@@ -1102,7 +1143,7 @@
     const push = !opts || opts.push !== false;
     const url = new URL(target, w.location.href);
     let name = pageOf(url);
-    const s = DS.session.get();
+    const s = DS.user();
     if (!s || APP_PAGES.indexOf(name) < 0 || !$('#app-content')) { w.location.assign(url.href); return; }
     if (!allowed(name, s)) { name = 'index'; url.href = new URL(href('index.html'), w.location.href).href; }
     const seq = ++navSeq;
@@ -1147,22 +1188,40 @@
 
   const onIdle = (fn) => (w.requestIdleCallback ? w.requestIdleCallback(fn) : w.setTimeout(fn, 300));
 
+  /* Setelah login: pengguna non-admin ditahan bila website OFF. */
+  function enter() {
+    const u = DS.user();
+    return DS.isActive().then(function (active) {
+      w.location.replace(!active && u.role !== 'admin' ? 'maintenance.html' : 'index.html');
+    });
+  }
+
   function boot() {
     if (!Pages[PAGE]) return;
-    DS.init().then(function () {
-      P.initBack({ handler: handleBack, home: href('index.html'), onExitHint: UI.toast });
-      if (PAGE === 'login') { Pages.login(); return; }
-      const s = requireSession(PAGE === 'catatan' ? ['siswa'] : PAGE === 'dashboard_admin' ? ['admin'] : null);
-      if (!s) return;
-      bindLive(s);
-      DS.onChange(function (ev) { dataFns.slice().forEach(function (f) { f(ev); }); });
-      initRouter();
-      Pages[PAGE](s);
+    P.initBack({ handler: handleBack, home: 'index.html', onExitHint: UI.toast });
+    DS.currentUser().then(function (s) {
+      if (PAGE === 'login') {
+        if (s) return enter();
+        Pages.login();
+        return;
+      }
+      if (!s) { w.location.replace('login.html'); return; }
+      return DS.isActive().then(function (active) {
+        if (!active && s.role !== 'admin') { w.location.replace('maintenance.html'); return; }
+        return DS.start().then(function () {
+          if (!allowed(PAGE, s)) { w.location.replace('index.html'); return; }
+          bindLive(s);
+          DS.onChange(function (ev) { dataFns.slice().forEach(function (f) { f(ev); }); });
+          initRouter();
+          Pages[PAGE](s);
+        });
+      });
     }).catch(function (e) {
-      UI.fatal('Berkas data tidak dapat dibaca. Buka aplikasi melalui server web (bukan langsung dari berkas) atau pasang ulang aplikasi. Rincian: ' + (e && e.message ? e.message : e));
+      if (PAGE === 'login') { Pages.login(); $('#error').textContent = e.message; return; }
+      UI.fatal('Periksa koneksi internet dan konfigurasi Firebase. Rincian: ' + (e && e.message ? e.message : e));
     });
   }
 
   w.App = { UI: UI, href: href, esc: esc, cdState: cdState };
-  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', boot); else boot();
+  boot();
 })(window, document);

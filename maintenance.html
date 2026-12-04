@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pemeliharaan - SIJAP SMPN 24 Bandung</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="fatal">
+  <img src="logo.png" alt="Logo SMPN 24 Bandung" width="96">
+  <h1>Sedang Pemeliharaan</h1>
+  <p>SIJAP sementara tidak dapat diakses. Halaman ini terbuka kembali otomatis setelah pemeliharaan selesai.</p>
+  <button class="btn" type="button" id="adminBtn">Masuk sebagai Admin</button>
+</main>
+<script type="module">
+  import { DS } from './db-service.js';
+  DS.watchStatus((active) => { if (active) location.replace('index.html'); });
+  document.getElementById('adminBtn').addEventListener('click', async () => {
+    await DS.logout();
+    location.replace('login.html?mode=staff');
+  });
+</script>
+</body>
+</html>

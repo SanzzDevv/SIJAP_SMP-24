@@ -20,6 +20,10 @@
     <h1>Dashboard Admin</h1>
     <p class="meta">Kelola data guru, jadwal pelajaran, kalender, dan tugas.</p>
   </div>
+  <section class="card status-card" aria-labelledby="siteTitle">
+    <div><h2 id="siteTitle">Status Website</h2><p class="meta" id="siteState">Memuat…</p></div>
+    <label class="switch"><input type="checkbox" id="siteSwitch" role="switch" aria-labelledby="siteTitle" disabled><span></span></label>
+  </section>
   <section class="stats" id="summary" aria-label="Ringkasan data"></section>
   <div class="seg" id="tabs" role="tablist" aria-label="Bagian dashboard"></div>
   <section class="card" id="jadwalManager" aria-labelledby="jmTitle" hidden>
@@ -39,7 +43,6 @@
 </main>
 <nav id="nav"></nav>
 <script src="platform.js"></script>
-<script src="data-service.js"></script>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
